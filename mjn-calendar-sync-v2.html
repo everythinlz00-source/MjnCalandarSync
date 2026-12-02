@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MjnCalandar Syinc</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://apis.google.com/js/api.js" async defer></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #ffffff;
+    }
+
+    body {
+      min-height: 100vh;
+      background: #050811;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 560px;
+      background: #0b132b;
+      border: 2px solid #1d4ed8;
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.75);
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid #1e3a8a;
+      padding-bottom: 18px;
+      margin-bottom: 22px;
+    }
+
+    .title {
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+
+    .sync-btn {
+      background: #1d4ed8;
+      border: 1px solid #3b82f6;
+      border-radius: 10px;
+      padding: 11px 18px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    .sync-btn:hover:not(:disabled) {
+      background: #2563eb;
+    }
+
+    .sync-btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .sync-btn:disabled {
+      background: #0f172a;
+      border-color: #1e293b;
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    .countdown-box {
+      background: #070d1f;
+      border: 1px solid #2563eb;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 22px;
+    }
+
+    .countdown-label {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: #93c5fd;
+      margin-bottom: 8px;
+    }
+
+    .nearest-title {
+      font-size: 1.2rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .nearest-time {
+      font-size: 0.9rem;
+      color: #bfdbfe;
+      margin-bottom: 14px;
+    }
+
+    .timer {
+      font-size: 1.65rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      background: #172554;
+      border: 1px solid #1d4ed8;
+      border-radius: 10px;
+      padding: 12px 14px;
+      text-align: center;
+    }
+
+    .status-line {
+      font-size: 0.85rem;
+      color: #93c5fd;
+      margin-bottom: 14px;
+      min-height: 20px;
+    }
+
+    .events-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    .event-item {
+      background: #070d1f;
+      border: 1px solid #1e3a8a;
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .event-name {
+      font-weight: 600;
+      font-size: 0.96rem;
+    }
+
+    .event-when {
+      font-size: 0.84rem;
+      color: #93c5fd;
+      text-align: right;
+    }
+
+    .empty-msg {
+      background: #070d1f;
+      border: 1px solid #1e3a8a;
+      border-radius: 10px;
+      padding: 16px;
+      text-align: center;
+      font-size: 0.92rem;
+      color: #bfdbfe;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div class="title">MjnCalandar Syinc</div>
+      <button id="sync_btn" class="sync-btn" disabled>Sync to Calandar</button>
+    </div>
+
+    <div class="countdown-box">
+      <div class="countdown-label">Nearest Event Countdown</div>
+      <div id="nearest_title" class="nearest-title">No upcoming event</div>
+      <div id="nearest_time" class="nearest-time">Press Sync to Calandar to load events</div>
+      <div id="countdown_timer" class="timer">00d : 00h : 00m : 00s</div>
+    </div>
+
+    <div id="status_line" class="status-line">Loading Google Calendar client...</div>
+    <ul id="events_list" class="events-list">
+      <li class="empty-msg">No calendar events synced yet.</li>
+    </ul>
+  </div>
+
+  <script>
+    const CLIENT_ID = "498350544223-9vo8peo9gf005p863i0bdk4supd0m3s8.apps.googleusercontent.com";
+    const API_KEY = "AIzaSyAKoGHukGShCWi1yYVssD4Jk_aX0Js2n9k";
+    const DISCOVERY_DOC = "https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest";
+    const SCOPES = "https://www.googleapis.com/auth/calendar.readonly";
+
+    let tokenClient;
+    let gapiReady = false;
+    let gisReady = false;
+    let nearestEventStart = null;
+    let allEvents = [];
+
+    const syncBtn = document.getElementById("sync_btn");
+    const nearestTitleEl = document.getElementById("nearest_title");
+    const nearestTimeEl = document.getElementById("nearest_time");
+    const countdownTimerEl = document.getElementById("countdown_timer");
+    const statusLineEl = document.getElementById("status_line");
+    const eventsListEl = document.getElementById("events_list");
+
+    function checkReady() {
+      if (gapiReady && gisReady) {
+        syncBtn.disabled = false;
+        statusLineEl.textContent = "Ready. Click Sync to Calandar.";
+      }
+    }
+
+    window.addEventListener("load", () => {
+      gapi.load("client", async () => {
+        try {
+          await gapi.client.init({
+            apiKey: API_KEY,
+            discoveryDocs: [DISCOVERY_DOC],
+          });
+          gapiReady = true;
+          checkReady();
+        } catch (err) {
+          statusLineEl.textContent = "Init error: " + (err.message || JSON.stringify(err));
+        }
+      });
+
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID,
+        scope: SCOPES,
+        callback: async (resp) => {
+          if (resp.error) {
+            statusLineEl.textContent = "Sign-in error: " + resp.error;
+            return;
+          }
+          await syncAllCalendars();
+        },
+      });
+      gisReady = true;
+      checkReady();
+    });
+
+    syncBtn.addEventListener("click", () => {
+      if (!tokenClient) return;
+      const existingToken = gapi.client.getToken();
+      if (!existingToken) {
+        tokenClient.requestAccessToken({ prompt: "consent" });
+      } else {
+        syncAllCalendars();
+      }
+    });
+
+    function parseEventDate(eventObj) {
+      const raw = eventObj.start?.dateTime || eventObj.start?.date;
+      if (!raw) return null;
+      if (eventObj.start?.date && !eventObj.start?.dateTime) {
+        const [y, m, d] = eventObj.start.date.split("-").map(Number);
+        return new Date(y, m - 1, d, 0, 0, 0);
+      }
+      return new Date(raw);
+    }
+
+    async function syncAllCalendars() {
+      syncBtn.disabled = true;
+      statusLineEl.textContent = "Syncing all calendars...";
+      allEvents = [];
+
+      try {
+        const calListRes = await gapi.client.calendar.calendarList.list({
+          minAccessRole: "reader",
+        });
+        const calendars = calListRes.result.items || [];
+        const nowIso = new Date().toISOString();
+
+        for (const cal of calendars) {
+          let pageToken = null;
+          do {
+            const eventsRes = await gapi.client.calendar.events.list({
+              calendarId: cal.id,
+              timeMin: nowIso,
+              singleEvents: true,
+              orderBy: "startTime",
+              maxResults: 250,
+              pageToken: pageToken || undefined,
+            });
+            const items = eventsRes.result.items || [];
+            for (const item of items) {
+              const startDate = parseEventDate(item);
+              if (startDate && startDate.getTime() >= Date.now()) {
+                allEvents.push({
+                  title: item.summary || "(No Title)",
+                  calendarName: cal.summary || "Calendar",
+                  startDate,
+                  isAllDay: Boolean(item.start?.date && !item.start?.dateTime),
+                });
+              }
+            }
+            pageToken = eventsRes.result.nextPageToken;
+          } while (pageToken);
+        }
+
+        allEvents.sort((a, b) => a.startDate - b.startDate);
+        renderEventsAndCountdown();
+        statusLineEl.textContent = `Synced ${allEvents.length} upcoming event(s) across ${calendars.length} calendar(s).`;
+      } catch (err) {
+        statusLineEl.textContent = "Sync error: " + (err.result?.error?.message || err.message || "Failed");
+      } finally {
+        syncBtn.disabled = false;
+      }
+    }
+
+    function renderEventsAndCountdown() {
+      eventsListEl.innerHTML = "";
+
+      if (allEvents.length === 0) {
+        nearestEventStart = null;
+        nearestTitleEl.textContent = "No upcoming events";
+        nearestTimeEl.textContent = "Your synced calendars have no upcoming events";
+        countdownTimerEl.textContent = "00d : 00h : 00m : 00s";
+        eventsListEl.innerHTML = '<li class="empty-msg">No upcoming events found.</li>';
+        return;
+      }
+
+      const nearest = allEvents[0];
+      nearestEventStart = nearest.startDate;
+      nearestTitleEl.textContent = nearest.title;
+      nearestTimeEl.textContent = `${nearest.calendarName} • ${nearest.startDate.toLocaleString()}`;
+      updateCountdownDisplay();
+
+      for (const ev of allEvents) {
+        const li = document.createElement("li");
+        li.className = "event-item";
+        li.innerHTML = `
+          <div class="event-name">${escapeHtml(ev.title)}</div>
+          <div class="event-when">${escapeHtml(ev.calendarName)}<br>${escapeHtml(ev.startDate.toLocaleString())}</div>
+        `;
+        eventsListEl.appendChild(li);
+      }
+    }
+
+    function updateCountdownDisplay() {
+      if (!nearestEventStart) {
+        countdownTimerEl.textContent = "00d : 00h : 00m : 00s";
+        return;
+      }
+
+      const diff = nearestEventStart.getTime() - Date.now();
+      if (diff <= 0) {
+        allEvents = allEvents.filter((ev) => ev.startDate.getTime() > Date.now());
+        renderEventsAndCountdown();
+        return;
+      }
+
+      const totalSeconds = Math.floor(diff / 1000);
+      const days = Math.floor(totalSeconds / 86400);
+      const hours = Math.floor((totalSeconds % 86400) / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+
+      const pad = (n) => String(n).padStart(2, "0");
+      countdownTimerEl.textContent = `${pad(days)}d : ${pad(hours)}h : ${pad(minutes)}m : ${pad(seconds)}s`;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    setInterval(updateCountdownDisplay, 1000);
+  </script>
+</body>
+</html>
